@@ -939,24 +939,36 @@ const EscanerBodega = (() => {
     const cartel = document.getElementById('escaneo-cartel-superior');
     const video = document.getElementById('video-bodega-stream');
 
-    let stream = null;
-    let timerId = null;
-    let activo = false;
+  let stream = null;
+  let timerId = null;
+  let activo = false;
+  let ocupado = false; // <--- 1. Candado para el await de detect()
 
-    async function cicloDeteccion() {
-        if (!activo) return;
+  async function cicloDeteccion() {
+    if (!activo || ocupado) return; // <--- 2. Si ya está analizando un frame, no entra otro
 
-        if (video.readyState === video.HAVE_ENOUGH_DATA) {
-            const codigos = await detector.detect(video);
-            if (codigos.length > 0) {
-                const valorQR = codigos[0].rawValue;
-                detener(false);
-                procesarCodigoBodega(valorQR);
-                return;
-            }
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+      ocupado = true;
+      try {
+        const codigos = await detector.detect(video);
+        
+        if (!activo) return; // Por si se detuvo mientras esperaba el await
+
+        if (codigos.length > 0) {
+          const valorQR = codigos[0].rawValue;
+          detener(false); // Pone activo = false y limpia el timer
+          procesarCodigoBodega(valorQR);
+          return; // Sale sin liberar 'ocupado' (se reinicia al volver a abrir)
         }
-        timerId = setTimeout(cicloDeteccion, 330);
+      } finally {
+        ocupado = false; // <--- 3. Libera solo si no encontró código
+      }
     }
+
+    if (activo) {
+      timerId = setTimeout(cicloDeteccion, 150); // Ya puedes volver a bajarlo a 150ms
+    }
+  }
 
     async function iniciar(etiqueta, iconoHtml) {
         if (activo) return;
